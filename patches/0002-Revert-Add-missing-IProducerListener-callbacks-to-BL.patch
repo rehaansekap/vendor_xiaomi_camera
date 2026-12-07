@@ -1,43 +1,48 @@
-From 82d698b511796a09b016faee45fcd7145ba51912 Mon Sep 17 00:00:00 2001
-From: HinohArata <mmgcntk@gmail.com>
-Date: Tue, 7 Oct 2025 11:56:10 +0700
-Subject: [PATCH 2/5] Revert "Add missing IProducerListener callbacks to
- BLASTBufferQueue"
+From: Raihan Syeka Pramukastie <rehaansekap@gmail.com>
+Date: Sun, 7 Dec 2026 09:45:00 +0700
+Subject: [PATCH] libgui: Remove IProducerListener attach/detach callbacks
 
-This reverts commit 7c935090e839ec3391c6f94d46a2367e59a46056.
+Android 17 port of the MiuiCamera patch. Removes the
+onBufferAttached/needsAttachNotify and onBufferDetached callbacks
+from IProducerListener (Bp/Bn/Stub) and BLASTBufferQueue.
+
+Original patches by HinohArata, clarencelol, Frost, Saikrishna1504.
+Ported to Android 17 by Raihan Syeka Pramukastie.
 ---
- libs/gui/BLASTBufferQueue.cpp            | 11 -----------
- libs/gui/IProducerListener.cpp           |  6 ------
- libs/gui/include/gui/IProducerListener.h |  6 ------
- 3 files changed, 23 deletions(-)
-
 diff --git a/libs/gui/BLASTBufferQueue.cpp b/libs/gui/BLASTBufferQueue.cpp
-index 2fa4b3d5b7..3d344b7603 100644
 --- a/libs/gui/BLASTBufferQueue.cpp
 +++ b/libs/gui/BLASTBufferQueue.cpp
-@@ -1146,17 +1146,6 @@ public:
-         AsyncWorker::getInstance().post(
+@@ -1255,13 +1255,6 @@ public:
                  [listener = mListener, slots = slots]() { listener->onBuffersDiscarded(slots); });
      }
--
--    void onBufferDetached(int slot) override {
--        AsyncWorker::getInstance().post(
--                [listener = mListener, slot = slot]() { listener->onBufferDetached(slot); });
+ 
+-    void onBufferDetached(int slot, uint64_t bufferId) override {
+-        AsyncProducerListenerWorker::getInstance().post(
+-                [listener = mListener, slot = slot, bufferId = bufferId]() {
+-                    listener->onBufferDetached(slot, bufferId);
+-                });
 -    }
 -
+     void onBufferAcquired(uint64_t bufferId, uint64_t frameNumber) override {
+         AsyncProducerListenerWorker::getInstance().post(
+                 [listener = mListener, bufferId = bufferId, frameNumber = frameNumber]() {
+@@ -1276,12 +1269,6 @@ public:
+                 });
+     };
+ 
 -#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BQ_CONSUMER_ATTACH_CALLBACK)
 -    void onBufferAttached() override {
--        AsyncWorker::getInstance().post([listener = mListener]() { listener->onBufferAttached(); });
+-        AsyncProducerListenerWorker::getInstance().post(
+-                [listener = mListener]() { listener->onBufferAttached(); });
 -    }
 -#endif
  };
  
- #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BUFFER_RELEASE_CHANNEL)
+ // BufferReleaseReader is used to do blocking but interruptible reads from the buffer
 diff --git a/libs/gui/IProducerListener.cpp b/libs/gui/IProducerListener.cpp
-index 8b9b090496..7700795e1d 100644
 --- a/libs/gui/IProducerListener.cpp
 +++ b/libs/gui/IProducerListener.cpp
-@@ -184,10 +184,4 @@ bool BnProducerListener::needsReleaseNotify() {
+@@ -233,10 +174,5 @@ bool BnProducerListener::needsReleaseNotify() {
  void BnProducerListener::onBuffersDiscarded(const std::vector<int32_t>& /*discardedSlots*/) {
  }
  
@@ -46,13 +51,12 @@ index 8b9b090496..7700795e1d 100644
 -    return true;
 -}
 -#endif
--
+ 
  } // namespace android
 diff --git a/libs/gui/include/gui/IProducerListener.h b/libs/gui/include/gui/IProducerListener.h
-index 43bf6a7d4b..3dcc6b6670 100644
 --- a/libs/gui/include/gui/IProducerListener.h
 +++ b/libs/gui/include/gui/IProducerListener.h
-@@ -90,9 +90,6 @@ public:
+@@ -96,9 +79,6 @@ public:
              Parcel* reply, uint32_t flags = 0);
      virtual bool needsReleaseNotify();
      virtual void onBuffersDiscarded(const std::vector<int32_t>& slots);
@@ -62,7 +66,7 @@ index 43bf6a7d4b..3dcc6b6670 100644
  };
  
  #else
-@@ -106,9 +103,6 @@ public:
+@@ -112,9 +92,6 @@ public:
      virtual ~StubProducerListener();
      virtual void onBufferReleased() {}
      virtual bool needsReleaseNotify() { return false; }
@@ -72,6 +76,3 @@ index 43bf6a7d4b..3dcc6b6670 100644
  };
  
  } // namespace android
--- 
-2.52.0
-

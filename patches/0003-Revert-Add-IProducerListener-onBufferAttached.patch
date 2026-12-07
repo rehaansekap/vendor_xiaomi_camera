@@ -1,38 +1,19 @@
-From 56046b25a485609bd86d6ce0aa809b806447cd54 Mon Sep 17 00:00:00 2001
-From: clarencelol <clarencekuiek@proton.me>
-Date: Mon, 9 Dec 2024 10:42:03 +0800
-Subject: [PATCH 3/5] Revert "Add IProducerListener::onBufferAttached"
+From: Raihan Syeka Pramukastie <rehaansekap@gmail.com>
+Date: Sun, 7 Dec 2026 09:45:00 +0700
+Subject: [PATCH] libgui: Remove BufferQueue attach callback support
 
-This reverts commit 6d223cbd07f0582ac99e4b607f6983284638aa0b.
+Android 17 port of the MiuiCamera patch. Removes the
+BQ_CONSUMER_ATTACH_CALLBACK attach path: the attachBuffer listener
+notification, mBufferAttachedCbEnabled, the flags include in
+IProducerListener.h, and the attach tests.
 
-Change-Id: Iaa6f872313cb6c6433c73d715d5f16d853d4a3f9
-Signed-off-by: Frost <159105703+Karan-Frost@users.noreply.github.com>
-Signed-off-by: Saikrishna1504 <saikrishna26918@gmail.com>
-Signed-off-by: HinohArata <mmgcntk@gmail.com>
+Original patches by HinohArata, clarencelol, Frost, Saikrishna1504.
+Ported to Android 17 by Raihan Syeka Pramukastie.
 ---
- libs/gui/BufferQueueConsumer.cpp         | 149 ++++++++++-------------
- libs/gui/BufferQueueCore.cpp             |   1 -
- libs/gui/BufferQueueProducer.cpp         |   3 -
- libs/gui/IProducerListener.cpp           |  56 ---------
- libs/gui/include/gui/BufferQueueCore.h   |   4 -
- libs/gui/include/gui/IProducerListener.h |  12 --
- libs/gui/tests/BufferQueue_test.cpp      |  85 -------------
- 7 files changed, 66 insertions(+), 244 deletions(-)
-
 diff --git a/libs/gui/BufferQueueConsumer.cpp b/libs/gui/BufferQueueConsumer.cpp
-index 4681c9ecbe..37a3e3a5f1 100644
 --- a/libs/gui/BufferQueueConsumer.cpp
 +++ b/libs/gui/BufferQueueConsumer.cpp
-@@ -42,8 +42,6 @@
- 
- #include <system/window.h>
- 
--#include <com_android_graphics_libgui_flags.h>
--
- #include <inttypes.h>
- #include <pwd.h>
- #include <sys/types.h>
-@@ -386,94 +384,79 @@ status_t BufferQueueConsumer::attachBuffer(int* outSlot,
+@@ -415,95 +398,78 @@ status_t BufferQueueConsumer::attachBuffer(int* outSlot,
          return BAD_VALUE;
      }
  
@@ -145,7 +126,7 @@ index 4681c9ecbe..37a3e3a5f1 100644
 +        return BAD_VALUE;
      }
 -#endif
-+
+ 
 +    // Find a free slot to put the buffer into
 +    int found = BufferQueueCore::INVALID_BUFFER_SLOT;
 +    if (!mCore->mFreeSlots.empty()) {
@@ -165,7 +146,6 @@ index 4681c9ecbe..37a3e3a5f1 100644
 +    *outSlot = found;
 +    ATRACE_BUFFER_INDEX(*outSlot);
 +    BQ_LOGV("attachBuffer: returning slot %d", *outSlot);
-+
 +    mSlots[*outSlot].mGraphicBuffer = buffer;
 +    mSlots[*outSlot].mBufferState.attachConsumer();
 +    mSlots[*outSlot].mNeedsReallocation = true;
@@ -190,11 +170,10 @@ index 4681c9ecbe..37a3e3a5f1 100644
 +    mSlots[*outSlot].mAcquireCalled = false;
 +
 +    VALIDATE_CONSISTENCY();
- 
      return NO_ERROR;
  }
+ 
 diff --git a/libs/gui/BufferQueueCore.cpp b/libs/gui/BufferQueueCore.cpp
-index 6c79904475..904b1753bb 100644
 --- a/libs/gui/BufferQueueCore.cpp
 +++ b/libs/gui/BufferQueueCore.cpp
 @@ -98,7 +98,6 @@ BufferQueueCore::BufferQueueCore()
@@ -202,17 +181,16 @@ index 6c79904475..904b1753bb 100644
          mConnectedProducerListener(),
          mBufferReleasedCbEnabled(false),
 -        mBufferAttachedCbEnabled(false),
- #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_UNLIMITED_SLOTS)
+         mBufferAcquiredCbEnabled(false),
+         mBufferDroppedCbEnabled(false),
          mSlots(BufferQueueDefs::NUM_BUFFER_SLOTS),
- #else
 diff --git a/libs/gui/BufferQueueProducer.cpp b/libs/gui/BufferQueueProducer.cpp
-index 43c40e0253..a022e54b9e 100644
 --- a/libs/gui/BufferQueueProducer.cpp
 +++ b/libs/gui/BufferQueueProducer.cpp
-@@ -1479,9 +1479,6 @@ status_t BufferQueueProducer::connect(const sp<IProducerListener>& listener,
- #endif
-                 mCore->mConnectedProducerListener = listener;
+@@ -1539,9 +1539,6 @@ status_t BufferQueueProducer::connect(const sp<IProducerListener>& listener,
                  mCore->mBufferReleasedCbEnabled = listener->needsReleaseNotify();
+                 mCore->mBufferAcquiredCbEnabled = listener->needsAcquiredNotify();
+                 mCore->mBufferDroppedCbEnabled = listener->needsDroppedNotify();
 -#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BQ_CONSUMER_ATTACH_CALLBACK)
 -                mCore->mBufferAttachedCbEnabled = listener->needsAttachNotify();
 -#endif
@@ -220,29 +198,18 @@ index 43c40e0253..a022e54b9e 100644
              break;
          default:
 diff --git a/libs/gui/IProducerListener.cpp b/libs/gui/IProducerListener.cpp
-index 7700795e1d..0683087211 100644
 --- a/libs/gui/IProducerListener.cpp
 +++ b/libs/gui/IProducerListener.cpp
-@@ -25,9 +25,6 @@ enum {
-     ON_BUFFER_RELEASED = IBinder::FIRST_CALL_TRANSACTION,
-     NEEDS_RELEASE_NOTIFY,
-     ON_BUFFERS_DISCARDED,
--    ON_BUFFER_DETACHED,
--    ON_BUFFER_ATTACHED,
--    NEEDS_ATTACH_NOTIFY,
- };
- 
- class BpProducerListener : public BpInterface<IProducerListener>
-@@ -67,38 +64,6 @@ public:
-         data.writeInt32Vector(discardedSlots);
-         remote()->transact(ON_BUFFERS_DISCARDED, data, &reply, IBinder::FLAG_ONEWAY);
+@@ -86,38 +86,6 @@ public:
+         remote()->transact(ON_BUFFER_DROPPED, data, &reply, IBinder::FLAG_ONEWAY);
      }
--
+ 
 -#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BQ_CONSUMER_ATTACH_CALLBACK)
--    virtual void onBufferDetached(int slot) {
+-    virtual void onBufferDetached(int slot, uint64_t bufferId) {
 -        Parcel data, reply;
 -        data.writeInterfaceToken(IProducerListener::getInterfaceDescriptor());
 -        data.writeInt32(slot);
+-        data.writeUint64(bufferId);
 -        remote()->transact(ON_BUFFER_DETACHED, data, &reply, IBinder::FLAG_ONEWAY);
 -    }
 -
@@ -272,8 +239,8 @@ index 7700795e1d..0683087211 100644
  };
  
  // Out-of-line virtual method definition to trigger vtable emission in this
-@@ -150,27 +115,6 @@ status_t BnProducerListener::onTransact(uint32_t code, const Parcel& data,
-             onBuffersDiscarded(discardedSlots);
+@@ -193,33 +161,6 @@ status_t BnProducerListener::onTransact(uint32_t code, const Parcel& data,
+             onBufferDropped(bufferId, frameNumber);
              return NO_ERROR;
          }
 -#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BQ_CONSUMER_ATTACH_CALLBACK)
@@ -285,7 +252,13 @@ index 7700795e1d..0683087211 100644
 -                ALOGE("ON_BUFFER_DETACHED failed to read slot: %d", result);
 -                return result;
 -            }
--            onBufferDetached(slot);
+-            uint64_t bufferId;
+-            result = data.readUint64(&bufferId);
+-            if (result != NO_ERROR) {
+-                ALOGE("ON_BUFFER_DETACHED failed to read bufferId: %d", result);
+-                return result;
+-            }
+-            onBufferDetached(slot, bufferId);
 -            return NO_ERROR;
 -        }
 -        case ON_BUFFER_ATTACHED:
@@ -301,10 +274,9 @@ index 7700795e1d..0683087211 100644
      return BBinder::onTransact(code, data, reply, flags);
  }
 diff --git a/libs/gui/include/gui/BufferQueueCore.h b/libs/gui/include/gui/BufferQueueCore.h
-index 7f92a46053..4e7101cfa7 100644
 --- a/libs/gui/include/gui/BufferQueueCore.h
 +++ b/libs/gui/include/gui/BufferQueueCore.h
-@@ -208,10 +208,6 @@ private:
+@@ -210,10 +210,6 @@ private:
      // callback is registered by the listener. When set to false,
      // mConnectedProducerListener will not trigger onBufferReleased() callback.
      bool mBufferReleasedCbEnabled;
@@ -312,26 +284,27 @@ index 7f92a46053..4e7101cfa7 100644
 -    // callback is registered by the listener. When set to false,
 -    // mConnectedProducerListener will not trigger onBufferAttached() callback.
 -    bool mBufferAttachedCbEnabled;
- 
-     // mSlots is a collection of buffer slots that must be mirrored on the producer
-     // side. This allows buffer ownership to be transferred between the producer
+     //  mBufferAcquiredCbEnabled is used indicate whether onBufferAcquired()
+     //  callback is registered by the listener. When set to false,
+     //  mConnectedProducerListener will not trigger onBufferAcquired() callback.
 diff --git a/libs/gui/include/gui/IProducerListener.h b/libs/gui/include/gui/IProducerListener.h
-index 3dcc6b6670..b15f501518 100644
 --- a/libs/gui/include/gui/IProducerListener.h
 +++ b/libs/gui/include/gui/IProducerListener.h
-@@ -25,8 +25,6 @@
+@@ -25,7 +25,6 @@
  #include <hidl/HybridInterface.h>
  #include <utils/RefBase.h>
  
 -#include <com_android_graphics_libgui_flags.h>
--
+ 
  namespace android {
  
- // ProducerListener is the interface through which the BufferQueue notifies the
-@@ -57,16 +55,6 @@ public:
-     // This is called without any lock held and can be called concurrently by
-     // multiple threads.
-     virtual void onBufferDetached(int /*slot*/) {} // Asynchronous
+@@ -60,19 +53,9 @@ public:
+ 
+     virtual void onBufferAcquired(uint64_t /*bufferId*/, uint64_t /*frameNumber*/) {}
+     virtual bool needsAcquiredNotify() { return false; }
+     virtual void onBufferDropped(uint64_t /*bufferId*/, uint64_t /*frameNumber*/) {}
+     virtual bool needsDroppedNotify() { return false; }
+ 
 -#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BQ_CONSUMER_ATTACH_CALLBACK)
 -    // onBufferAttached is called from IGraphicBufferConsumer::attachBuffer to
 -    // notify the producer that a buffer is attached.
@@ -346,11 +319,9 @@ index 3dcc6b6670..b15f501518 100644
  
  #ifndef NO_BINDER
 diff --git a/libs/gui/tests/BufferQueue_test.cpp b/libs/gui/tests/BufferQueue_test.cpp
-index e22f57e43e..e93d92f66b 100644
 --- a/libs/gui/tests/BufferQueue_test.cpp
 +++ b/libs/gui/tests/BufferQueue_test.cpp
-@@ -1291,91 +1291,6 @@ TEST_F(BufferQueueTest, TestConsumerDetachProducerListener) {
-     ASSERT_TRUE(result == WOULD_BLOCK || result == TIMED_OUT || result == INVALID_OPERATION);
+@@ -1296,90 +1228,5 @@ TEST_F(BufferQueueTest, TestBufferReplacedInQueueBuffer) {
  }
  
 -#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BQ_CONSUMER_ATTACH_CALLBACK)
@@ -441,6 +412,3 @@ index e22f57e43e..e93d92f66b 100644
  TEST_F(BufferQueueTest, TestStaleBufferHandleSentAfterDisconnect) {
      createBufferQueue();
      sp<MockConsumer> mc(new MockConsumer);
--- 
-2.52.0
-

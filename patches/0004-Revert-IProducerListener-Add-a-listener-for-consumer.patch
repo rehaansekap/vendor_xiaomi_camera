@@ -1,52 +1,36 @@
-From 6fcf8d6e913941437ce41e976e8e6a9d107c3e26 Mon Sep 17 00:00:00 2001
-From: clarencelol <clarencekuiek@proton.me>
-Date: Mon, 9 Dec 2024 10:44:14 +0800
-Subject: [PATCH 4/5] Revert "IProducerListener: Add a listener for consumer
- detach"
+From: Raihan Syeka Pramukastie <rehaansekap@gmail.com>
+Date: Sun, 7 Dec 2026 09:45:00 +0700
+Subject: [PATCH] libgui: Remove BufferQueue detach callback support
 
-This reverts commit 1e7c09b67034f3ff1c263b3c0b5ff0c6d46c6e4a.
+Android 17 port of the MiuiCamera patch. Removes the detachBuffer
+listener notification (IProducerListener::onBufferDetached) and the
+detach tests.
 
-Change-Id: I9b81b02c293ee0018a79a6028ae97bf628968fc3
-Signed-off-by: Frost <159105703+Karan-Frost@users.noreply.github.com>
-Signed-off-by: Saikrishna1504 <saikrishna26918@gmail.com>
-Signed-off-by: HinohArata <mmgcntk@gmail.com>
+Original patches by HinohArata, clarencelol, Frost, Saikrishna1504.
+Ported to Android 17 by Raihan Syeka Pramukastie.
 ---
- libs/gui/BufferQueueConsumer.cpp         | 60 +++++++++-----------
- libs/gui/include/gui/IProducerListener.h |  6 --
- libs/gui/tests/BufferQueue_test.cpp      | 70 ------------------------
- 3 files changed, 25 insertions(+), 111 deletions(-)
-
 diff --git a/libs/gui/BufferQueueConsumer.cpp b/libs/gui/BufferQueueConsumer.cpp
-index 37a3e3a5f1..05b644a3ec 100644
 --- a/libs/gui/BufferQueueConsumer.cpp
 +++ b/libs/gui/BufferQueueConsumer.cpp
-@@ -326,49 +326,39 @@ status_t BufferQueueConsumer::detachBuffer(int slot) {
-     ATRACE_CALL();
+@@ -355,58 +355,41 @@ status_t BufferQueueConsumer::detachBuffer(int slot) {
      ATRACE_BUFFER_INDEX(slot);
      BQ_LOGV("detachBuffer: slot %d", slot);
+ 
+-    uint64_t bufferId = 0;
 -    sp<IProducerListener> listener;
 -    {
 -        std::lock_guard<std::mutex> lock(mCore->mMutex);
-+    std::lock_guard<std::mutex> lock(mCore->mMutex);
- 
+-
 -        if (mCore->mIsAbandoned) {
 -            BQ_LOGE("detachBuffer: BufferQueue has been abandoned");
 -            return NO_INIT;
 -        }
-+    if (mCore->mIsAbandoned) {
-+        BQ_LOGE("detachBuffer: BufferQueue has been abandoned");
-+        return NO_INIT;
-+    }
- 
+-
 -        if (mCore->mSharedBufferMode || slot == mCore->mSharedBufferSlot) {
 -            BQ_LOGE("detachBuffer: detachBuffer not allowed in shared buffer mode");
 -            return BAD_VALUE;
 -        }
-+    if (mCore->mSharedBufferMode || slot == mCore->mSharedBufferSlot) {
-+        BQ_LOGE("detachBuffer: detachBuffer not allowed in shared buffer mode");
-+        return BAD_VALUE;
-+    }
- 
+-
 -        const int totalSlotCount = mCore->getTotalSlotCountLocked();
 -        if (slot < 0 || slot >= totalSlotCount) {
 -            BQ_LOGE("detachBuffer: slot index %d out of range [0, %d)", slot, totalSlotCount);
@@ -59,6 +43,31 @@ index 37a3e3a5f1..05b644a3ec 100644
 -        if (mCore->mBufferReleasedCbEnabled) {
 -            listener = mCore->mConnectedProducerListener;
 -        }
++    std::lock_guard<std::mutex> lock(mCore->mMutex);
+ 
+-        if (mSlots[slot].mGraphicBuffer) {
+-            bufferId = mSlots[slot].mGraphicBuffer->getId();
+-        } else {
+-            BQ_LOGE("detachBuffer: slot %d has no graphic buffer. Calling back with 0.", slot);
+-        }
+-        mSlots[slot].mBufferState.detachConsumer();
+-        mCore->mActiveBuffers.erase(slot);
+-        mCore->mFreeSlots.insert(slot);
+-        mCore->clearBufferSlotLocked(slot);
+-        mCore->notifyBufferReleased();
++    if (mCore->mIsAbandoned) {
++        BQ_LOGE("detachBuffer: BufferQueue has been abandoned");
++        return NO_INIT;
++    }
+ 
+-        VALIDATE_CONSISTENCY();
++    if (mCore->mSharedBufferMode || slot == mCore->mSharedBufferSlot) {
++        BQ_LOGE("detachBuffer: detachBuffer not allowed in shared buffer mode");
++        return BAD_VALUE;
+     }
+ 
+-    if (listener) {
+-        listener->onBufferDetached(slot, bufferId);
 +    const int totalSlotCount = mCore->getTotalSlotCountLocked();
 +    if (slot < 0 || slot >= totalSlotCount) {
 +        BQ_LOGE("detachBuffer: slot index %d out of range [0, %d)", slot, totalSlotCount);
@@ -67,39 +76,29 @@ index 37a3e3a5f1..05b644a3ec 100644
 +        BQ_LOGE("detachBuffer: slot %d is not owned by the consumer "
 +                "(state = %s)", slot, mSlots[slot].mBufferState.string());
 +        return BAD_VALUE;
-+    }
- 
--        mSlots[slot].mBufferState.detachConsumer();
--        mCore->mActiveBuffers.erase(slot);
--        mCore->mFreeSlots.insert(slot);
--        mCore->clearBufferSlotLocked(slot);
+     }
++
 +    mSlots[slot].mBufferState.detachConsumer();
 +    mCore->mActiveBuffers.erase(slot);
 +    mCore->mFreeSlots.insert(slot);
 +    mCore->clearBufferSlotLocked(slot);
- #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BUFFER_RELEASE_CHANNEL)
--        mCore->notifyBufferReleased();
 +    mCore->notifyBufferReleased();
- #else
--        mCore->mDequeueCondition.notify_all();
-+    mCore->mDequeueCondition.notify_all();
- #endif
++
 +    VALIDATE_CONSISTENCY();
- 
--        VALIDATE_CONSISTENCY();
--    }
--
--    if (listener) {
--        listener->onBufferDetached(slot);
--    }
      return NO_ERROR;
  }
  
+ status_t BufferQueueConsumer::attachBuffer(int* outSlot,
+         const sp<android::GraphicBuffer>& buffer) {
+     ATRACE_CALL();
+-
+     if (outSlot == nullptr) {
+         BQ_LOGE("attachBuffer: outSlot must not be NULL");
+         return BAD_VALUE;
 diff --git a/libs/gui/include/gui/IProducerListener.h b/libs/gui/include/gui/IProducerListener.h
-index b15f501518..f7ffbb99ea 100644
 --- a/libs/gui/include/gui/IProducerListener.h
 +++ b/libs/gui/include/gui/IProducerListener.h
-@@ -49,12 +49,6 @@ public:
+@@ -51,15 +50,9 @@ public:
      // onBuffersFreed is called from IGraphicBufferConsumer::discardFreeBuffers
      // to notify the producer that certain free buffers are discarded by the consumer.
      virtual void onBuffersDiscarded(const std::vector<int32_t>& slots) = 0; // Asynchronous
@@ -108,15 +107,90 @@ index b15f501518..f7ffbb99ea 100644
 -    //
 -    // This is called without any lock held and can be called concurrently by
 -    // multiple threads.
--    virtual void onBufferDetached(int /*slot*/) {} // Asynchronous
- };
+-    virtual void onBufferDetached(int /*slot*/, uint64_t /*bufferId*/) {} // Asynchronous
  
- #ifndef NO_BINDER
+     virtual void onBufferAcquired(uint64_t /*bufferId*/, uint64_t /*frameNumber*/) {}
+     virtual bool needsAcquiredNotify() { return false; }
+     virtual void onBufferDropped(uint64_t /*bufferId*/, uint64_t /*frameNumber*/) {}
+     virtual bool needsDroppedNotify() { return false; }
+ 
+diff --git a/libs/gui/include/gui/Surface.h b/libs/gui/include/gui/Surface.h
+--- a/libs/gui/include/gui/Surface.h
++++ b/libs/gui/include/gui/Surface.h
+@@ -619,10 +618,6 @@ protected:
+             return mSurfaceListener->needsReleaseNotify();
+         }
+ 
+-        virtual void onBufferDetached(int /*slot*/, uint64_t bufferId) override {
+-            mSurfaceListener->onBufferDetached(bufferId);
+-        }
+-
+         virtual void onBuffersDiscarded(const std::vector<int32_t>& slots) override;
+ 
+         virtual void onBufferAcquired(uint64_t bufferId, uint64_t frameNumber) override;
+diff --git a/libs/gui/tests/BufferItemConsumer_test.cpp b/libs/gui/tests/BufferItemConsumer_test.cpp
+--- a/libs/gui/tests/BufferItemConsumer_test.cpp
++++ b/libs/gui/tests/BufferItemConsumer_test.cpp
+@@ -57,10 +57,6 @@ class BufferItemConsumerTest : public ::testing::Test {
+         virtual void onBufferReleased() override {}
+         virtual bool needsReleaseNotify() override { return true; }
+         virtual void onBuffersDiscarded(const std::vector<int32_t>&) override {}
+-        virtual void onBufferDetached(int slot, uint64_t bufferId) override {
+-            mTest->HandleBufferDetached(slot, bufferId);
+-        }
+-
+         BufferItemConsumerTest* mTest;
+     };
+ 
+@@ -95,14 +91,6 @@ class BufferItemConsumerTest : public ::testing::Test {
+         ALOGD("HandleBufferFreed, mFreedBufferCount=%d", mFreedBufferCount);
+     }
+ 
+-    void HandleBufferDetached(int slot, uint64_t bufferId) {
+-        std::lock_guard<std::mutex> lock(mMutex);
+-        mDetachedBufferSlots.push_back(slot);
+-        mDetachedBufferIds.push_back(bufferId);
+-        ALOGD("HandleBufferDetached, slot=%d bufferId=%" PRIu64 " mDetachedBufferSlots-count=%zu",
+-              slot, bufferId, mDetachedBufferSlots.size());
+-    }
+-
+     void DequeueBuffer(int* outSlot) {
+         ASSERT_NE(outSlot, nullptr);
+ 
+@@ -157,8 +145,6 @@ class BufferItemConsumerTest : public ::testing::Test {
+ 
+     std::mutex mMutex;
+     int mFreedBufferCount{0};
+-    std::vector<int> mDetachedBufferSlots = {};
+-    std::vector<uint64_t> mDetachedBufferIds = {};
+ 
+     sp<BufferItemConsumer> mBIC;
+     sp<BufferFreedListener> mBFL;
+@@ -274,20 +260,6 @@ TEST_F(BufferItemConsumerTest, AttachBuffer) {
+     EXPECT_EQ(OK, mBIC->releaseBuffer(newBuffer2, Fence::NO_FENCE));
+ }
+ 
+-// Test that delete BufferItemConsumer triggers onBufferFreed.
+-TEST_F(BufferItemConsumerTest, DetachBufferWithBuffer) {
+-    int slot;
+-    // Let buffer go through the cycle at least once.
+-    DequeueBuffer(&slot);
+-    QueueBuffer(slot);
+-    AcquireBuffer(&slot);
+-
+-    sp<GraphicBuffer> buffer = mBuffers[slot];
+-    EXPECT_EQ(OK, mBIC->detachBuffer(buffer));
+-    EXPECT_THAT(mDetachedBufferSlots, testing::ElementsAre(slot));
+-    EXPECT_THAT(mDetachedBufferIds, testing::ElementsAre(buffer->getId()));
+-}
+-
+ TEST_F(BufferItemConsumerTest, UnlimitedSlots_AcquireReleaseAll) {
+     ASSERT_EQ(OK, mProducer->extendSlotCount(256));
+     mBuffers.resize(256);
 diff --git a/libs/gui/tests/BufferQueue_test.cpp b/libs/gui/tests/BufferQueue_test.cpp
-index e93d92f66b..89dfa0d415 100644
 --- a/libs/gui/tests/BufferQueue_test.cpp
 +++ b/libs/gui/tests/BufferQueue_test.cpp
-@@ -1221,76 +1221,6 @@ TEST_F(BufferQueueTest, TestBufferReplacedInQueueBuffer) {
+@@ -1225,76 +1225,6 @@ TEST_F(BufferQueueTest, TestBufferReplacedInQueueBuffer) {
      ASSERT_EQ(true, output.bufferReplaced);
  }
  
@@ -127,7 +201,7 @@ index e93d92f66b..89dfa0d415 100644
 -
 -    virtual void onBufferReleased() {}
 -    virtual bool needsReleaseNotify() { return true; }
--    virtual void onBufferDetached(int slot) {
+-    virtual void onBufferDetached(int slot, uint64_t /* bufferId */) override {
 -        mDetachedSlots.push_back(slot);
 -    }
 -    const std::vector<int>& getDetachedSlots() const { return mDetachedSlots; }
@@ -193,6 +267,3 @@ index e93d92f66b..89dfa0d415 100644
  TEST_F(BufferQueueTest, TestStaleBufferHandleSentAfterDisconnect) {
      createBufferQueue();
      sp<MockConsumer> mc(new MockConsumer);
--- 
-2.52.0
-
