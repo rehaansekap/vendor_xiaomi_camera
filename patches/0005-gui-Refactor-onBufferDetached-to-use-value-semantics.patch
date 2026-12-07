@@ -5,12 +5,16 @@ Subject: [PATCH] libgui: Make SurfaceListener::onBufferDetached optional
 Android 17 port of the MiuiCamera patch. Makes
 SurfaceListener::onBufferDetached a default (no-op) method instead
 of pure virtual, and removes the StubSurfaceListener and
-ProducerListenerProxy overrides.
+ProducerListenerProxy overrides, including the
+ProducerListenerProxy onBufferAttached/needsAttachNotify overrides
+which no longer have a base in IProducerListener (the proxy
+inherits BnProducerListener, not SurfaceListener).
 
 Original patches by HinohArata, clarencelol, Frost, Saikrishna1504.
 Ported to Android 17 by Raihan Syeka Pramukastie.
 ---
 diff --git a/libs/gui/include/gui/Surface.h b/libs/gui/include/gui/Surface.h
+index 05de1ef5dc..53926e6df8 100644
 --- a/libs/gui/include/gui/Surface.h
 +++ b/libs/gui/include/gui/Surface.h
 @@ -91,7 +91,7 @@ public:
@@ -30,3 +34,26 @@ diff --git a/libs/gui/include/gui/Surface.h b/libs/gui/include/gui/Surface.h
  };
  
  struct SurfaceQueueBufferInput {
+@@ -619,10 +618,6 @@ protected:
+             return mSurfaceListener->needsReleaseNotify();
+         }
+ 
+-        virtual void onBufferDetached(int /*slot*/, uint64_t bufferId) override {
+-            mSurfaceListener->onBufferDetached(bufferId);
+-        }
+-
+         virtual void onBuffersDiscarded(const std::vector<int32_t>& slots) override;
+ 
+         virtual void onBufferAcquired(uint64_t bufferId, uint64_t frameNumber) override;
+@@ -637,11 +632,6 @@ protected:
+ 
+         void setOnAcquiredCallback(ANativeWindow_OnAcquiredCallback onAcquiredCallback, void* data);
+ 
+-#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BQ_CONSUMER_ATTACH_CALLBACK)
+-        virtual void onBufferAttached() override { mSurfaceListener->onBufferAttached(); }
+-
+-        virtual bool needsAttachNotify() override { return mSurfaceListener->needsAttachNotify(); }
+-#endif
+     private:
+         wp<Surface> mParent;
+         sp<SurfaceListener> mSurfaceListener;
