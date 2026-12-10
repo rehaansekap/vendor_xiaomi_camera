@@ -26,12 +26,21 @@ $(call soong_config_set_bool,camera,uses_miui_camera,true)
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.com.google.lens.oem_camera_package=com.android.camera \
     ro.product.mod_device=sweet2_global \
+    ro.product.marketname=Redmi Note 12 Pro 4G \
     camera.disable_zsl_mode=true \
     ro.miui.notch=1
 
 PRODUCT_SYSTEM_PROPERTIES += \
     persist.vendor.camera.privapp.list=com.android.camera \
     persist.sys.cam.skip_detach_image=true
+
+# AI scene (ASD) models — diambil dari MIUI OS1.0.34.0.THGMIXM sweet_k6a.
+# Tanpa file ini, com.mi.node.aiasd gagal init model dan Leica Authentic
+# membuat libcamera_scene.so melempar std::bad_alloc.
+PRODUCT_COPY_FILES += \
+    $(MIUICAMERA_PATH)/prebuilt/camera/model_back.dlc:$(TARGET_COPY_OUT_VENDOR)/etc/camera/model_back.dlc \
+    $(MIUICAMERA_PATH)/prebuilt/camera/model_front.dlc:$(TARGET_COPY_OUT_VENDOR)/etc/camera/model_front.dlc \
+    $(MIUICAMERA_PATH)/prebuilt/camera/GpuKernelRepo.pb:$(TARGET_COPY_OUT_VENDOR)/etc/camera/GpuKernelRepo.pb
 
 PRODUCT_PACKAGES += \
     android.hidl.memory.block@1.0 \
