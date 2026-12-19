@@ -1,4 +1,3 @@
-
 //
 // Copyright (C) 2022 The LineageOS Project
 //
@@ -8,4 +7,11 @@
 cc_library {
     name: "libgui_shim_miuicamera",
     srcs: ["libgui_shim_miuicamera.c"],
+}
+
+cc_library_shared {
+    name: "libbinder_shim",
+    srcs: ["libbinder_shim.cpp"],
+    version_script: "libbinder.map",
+    vendor_available: true,
 }
