@@ -1,5 +1,6 @@
 LIBBINDER {
   global:
+    _ZNSt3__122__libcpp_verbose_abortEPKcz;
     _ZN7android6binder12atrace_beginEmPKc;
     _ZN7android6binder12atrace_beginEyPKc;
     _ZN7android6binder10atrace_endEm;

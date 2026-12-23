@@ -6,12 +6,18 @@
 
 cc_library {
     name: "libgui_shim_miuicamera",
-    srcs: ["libgui_shim_miuicamera.c"],
+    srcs: [
+        "libgui_shim_miuicamera.c",
+        "libcxx_verbose_abort_shim.cpp",
+    ],
 }
 
 cc_library_shared {
     name: "libbinder_shim",
-    srcs: ["libbinder_shim.cpp"],
+    srcs: [
+        "libbinder_shim.cpp",
+        "libcxx_verbose_abort_shim.cpp",
+    ],
     version_script: "libbinder.map",
     vendor_available: true,
 }
